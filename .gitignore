@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# 模型权重（体积大，不入库；转换脚本见 scripts/convert_trt2.py）
+models/
+*.pt
+*.engine
+*.onnx
+*.trt
+
+# 运行产物
+output/run_*/
+*.log
+events*.json
+
+# 本机缓存（记录真实 IP，绝不入库）
+tools/.jetson_ip
+
+# 备份与临时文件
+*.tar.gz
+*.bak
+.DS_Store
+Thumbs.db

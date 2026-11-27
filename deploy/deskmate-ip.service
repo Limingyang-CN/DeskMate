@@ -1,0 +1,26 @@
+[Unit]
+Description=DeskMate 开机在 OLED 上显示本机 IP
+Documentation=file:/home/jetson/deskmate/README.md
+
+# 刻意不写 Wants/After=network-online.target：
+# 该目标默认要等 90 秒才超时放行，屏幕上会空白很久，看起来像没通电。
+# 改由 show_ip.py 内部轮询等 IP，先画"等待网络"，拿到地址再刷新。
+# 不写 After=systemd-udev-settle.target：该单元在部分系统上会阻塞很久，
+# 屏幕迟迟不亮。改为只等 udev 主进程起来，设备节点若尚未创建，由脚本重试兜住。
+After=systemd-udevd.service
+# 排在主服务之前，避免主服务抢先占用总线
+Before=deskmate.service
+
+[Service]
+Type=oneshot
+User=jetson
+WorkingDirectory=/home/jetson/deskmate
+
+# 前缀 "-" 表示失败不算错：OLED 没接时服务直接跳过，不影响系统其他部分
+ExecStart=-/bin/bash -lc "exec /usr/bin/python3 /home/jetson/deskmate/scripts/show_ip.py --timeout 60"
+
+# 退出后保持 active 状态，便于 systemctl status 查看结果
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

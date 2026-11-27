@@ -1,0 +1,18 @@
+[Unit]
+Description=DeskMate 上电静音（蜂鸣器 GPIO194 拉低）
+Documentation=file:/home/jetson/deskmate/DeskMate_版本快照与恢复说明.md
+# 蜂鸣器在系统起来之前是悬空的，会一直响。
+# 这个单元唯一的作用就是尽早把它拉低，不依赖主程序。
+# 排在 udev 之后：GPIO 节点要等 udev 改好属主才可写。
+After=systemd-udevd.service local-fs.target
+Before=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /home/jetson/deskmate/scripts/gpio_quiet.sh
+# 失败不阻塞开机：静音失败最多是吵，不该让系统卡在启动阶段
+SuccessExitStatus=0 1
+
+[Install]
+WantedBy=multi-user.target

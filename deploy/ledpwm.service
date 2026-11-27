@@ -1,0 +1,20 @@
+[Unit]
+Description=DeskMate 灯带 PWM 守护进程
+Documentation=file:/home/jetson/deskmate/README.md
+# 不依赖 deskmate.service：灯光的可用性不应绑在主程序上，
+# 主程序重启时灯应保持当前亮度，而不是黑一下
+After=multi-user.target
+
+[Service]
+Type=simple
+# 以 root 运行：需要写 /sys/class/gpio/gpio79/value
+ExecStart=/home/jetson/deskmate/ledpwm 79 100
+Restart=always
+RestartSec=2
+
+# C 里已接管 SIGTERM：收到后把引脚拉低再退出，避免 MOS 悬空常通
+KillSignal=SIGTERM
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

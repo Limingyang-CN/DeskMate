@@ -1,0 +1,26 @@
+[Unit]
+Description=DeskMate 书桌陪伴系统（网页监视）
+# 等网络与摄像头服务就绪再启动，否则首次枚举摄像头会拿不到设备
+After=network-online.target nvargus-daemon.service
+Wants=network-online.target
+# 5 分钟内最多重启 20 次：既允许 Argus 偶发故障后自愈，又不会无限刷屏
+StartLimitIntervalSec=300
+StartLimitBurst=20
+
+[Service]
+Type=simple
+User=jetson
+WorkingDirectory=/home/jetson/deskmate
+
+# 用 bash -l 载入用户环境（torch / pycuda 依赖的库路径在登录脚本里）；
+# 结尾的 exec 让 python 直接接管进程，SIGTERM 才能落到它身上，
+# 否则 pkill 杀的是 bash，摄像头会话释放不掉，下次启动就会"能开不能读"。
+ExecStart=/bin/bash -lc "exec /usr/bin/python3 /home/jetson/deskmate/scripts/web_live.py --port 8080 --imgsz 256"
+
+Restart=always
+RestartSec=6
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

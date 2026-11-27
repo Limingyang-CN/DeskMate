@@ -1,0 +1,14 @@
+# DeskMate: 让 gpio 组成员可访问 gpiochip 字符设备
+#
+# 背景：镜像自带的 99-gpio.rules 用的是
+#   SUBSYSTEM=="gpio", KERNEL=="gpiochip*", ACTION=="add",
+#   PROGRAM="/bin/sh -c 'chown root:gpio /dev/%k; chmod 660 /dev/%k'"
+# 其中 ACTION=="add" 只在设备首次出现时匹配。实际开机时设备节点往往在
+# 规则加载之前就已创建，add 事件不会再来，于是权限一直停在 root:root 0600，
+# 普通用户访问 /dev/gpiochip0 直接 Permission denied。
+#
+# 这里改用 GROUP / MODE 直接声明属主与权限，不依赖 ACTION，
+# 每次设备事件都会重新应用，重启后依然有效。
+# 文件名 99-zz- 排在 99-gpio.rules 之后，确保覆盖前者的设置。
+
+SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP="gpio", MODE="0660"

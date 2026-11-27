@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeskMate · 书桌陪伴系统</title>
+<style>
+  :root{
+    --bg:#0a0c10;
+    --card:#121519;
+    --card2:#171b21;
+    --line:#1f242c;
+    --text:#e9edf3;
+    --dim:#78828f;
+    --warm:#f5b866;
+    --ok:#5fd39a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+    min-height:100vh;
+    padding:20px;
+    display:flex;
+    flex-direction:column;
+    gap:16px;
+  }
+
+  header{
+    display:flex;align-items:center;gap:14px;
+    padding:0 4px;
+  }
+  header h1{
+    font-size:17px;font-weight:600;letter-spacing:.3px;
+  }
+  header .sub{color:var(--dim);font-size:13px}
+  header .spacer{flex:1}
+  .pill{
+    display:flex;align-items:center;gap:7px;
+    font-size:13px;color:var(--dim);
+    background:var(--card);border:1px solid var(--line);
+    padding:6px 13px;border-radius:999px;
+  }
+  .dot{
+    width:7px;height:7px;border-radius:50%;
+    background:var(--dim);transition:background .2s;
+  }
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .dot.err{background:#e5645c}
+
+  main{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) 400px;
+    gap:16px;
+    align-items:start;
+  }
+
+  .card{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:14px;
+    overflow:hidden;
+    position:relative;
+  }
+
+  /* ---------- 摄像头 ---------- */
+  .cam{position:relative;background:#000}
+  .cam img{display:block;width:100%;height:auto}
+  .cam .hud{
+    position:absolute;left:14px;bottom:12px;
+    display:flex;gap:8px;align-items:center;
+    font-size:12px;color:#cfd6df;
+    background:rgba(8,10,13,.62);
+    backdrop-filter:blur(6px);
+    padding:5px 11px;border-radius:8px;
+    border:1px solid rgba(255,255,255,.06);
+  }
+  .cam .hud b{color:var(--warm);font-weight:600}
+  .cam .placeholder{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:var(--dim);font-size:14px;
+  }
+
+  /* ---------- 设备面板 ---------- */
+  .device{
+    padding:18px;
+    display:flex;flex-direction:column;gap:16px;
+    position:relative;
+  }
+  /* 环境光：随 LED 亮度晕开 */
+  .ambient{
+    position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(circle at 50% 62%, rgba(255,186,102,.42), transparent 62%);
+    opacity:0;transition:opacity .12s linear;
+  }
+  .device > *{position:relative;z-index:1}
+
+  .panel-title{
+    font-size:12px;color:var(--dim);letter-spacing:.6px;
+    display:flex;justify-content:space-between;align-items:center;
+  }
+  .panel-title span:last-child{font-variant-numeric:tabular-nums}
+
+  /* OLED 屏 */
+  .oled-shell{
+    background:linear-gradient(180deg,#20252d,#15181d);
+    border:1px solid #2a3038;
+    border-radius:12px;
+    padding:12px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.06), 0 8px 24px rgba(0,0,0,.5);
+  }
+  .oled-glass{
+    background:#000;
+    border-radius:6px;
+    padding:10px;
+    box-shadow:inset 0 0 22px rgba(120,180,255,.09), inset 0 0 2px rgba(255,255,255,.16);
+    position:relative;
+  }
+  canvas#oled{
+    display:block;width:100%;height:auto;
+    filter:drop-shadow(0 0 5px rgba(190,220,255,.45));
+    image-rendering:pixelated;
+  }
+  .oled-meta{
+    margin-top:9px;display:flex;justify-content:space-between;
+    font-size:10.5px;color:#5b6470;letter-spacing:.3px;
+  }
+
+  /* LED */
+  .led-row{
+    display:flex;align-items:center;gap:14px;
+    background:var(--card2);border:1px solid var(--line);
+    border-radius:11px;padding:13px 15px;
+  }
+  .led{
+    width:26px;height:26px;border-radius:50%;
+    background:rgba(255,214,150,.12);
+    border:1px solid rgba(255,214,150,.25);
+    flex:none;transition:background .12s linear,box-shadow .12s linear;
+  }
+  .led-body{flex:1;min-width:0}
+  .led-label{font-size:12px;color:var(--dim);margin-bottom:7px}
+  .led-track{height:5px;background:#0d1014;border-radius:3px;overflow:hidden}
+  .led-fill{
+    height:100%;width:0%;border-radius:3px;
+    background:linear-gradient(90deg,#9a6b32,var(--warm));
+    transition:width .1s linear;
+  }
+  .led-pct{font-size:13px;color:var(--warm);font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
+
+  /* 状态大字 */
+  .staterow{
+    display:flex;align-items:baseline;gap:12px;
+    padding:2px 2px 0;
+  }
+  .state-cn{font-size:30px;font-weight:600;letter-spacing:2px}
+  .state-en{font-size:12px;color:var(--dim);letter-spacing:1.2px;text-transform:uppercase}
+
+  /* 指标 */
+  .metrics{
+    display:grid;grid-template-columns:repeat(3,1fr);gap:9px;
+  }
+  .metric{
+    background:var(--card2);border:1px solid var(--line);
+    border-radius:10px;padding:11px 12px;
+  }
+  .metric .k{font-size:11px;color:var(--dim);margin-bottom:5px}
+  .metric .v{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+  .metric .v small{font-size:11px;color:var(--dim);font-weight:400;margin-left:2px}
+
+  /* 外设清单 */
+  .periph{
+    display:flex;flex-direction:column;gap:8px;
+  }
+  .p-item{
+    display:flex;align-items:center;gap:10px;
+    font-size:12.5px;padding:9px 12px;
+    background:var(--card2);border:1px solid var(--line);border-radius:9px;
+  }
+  .p-item .tag{
+    font-size:10.5px;padding:2px 7px;border-radius:5px;
+    background:rgba(95,211,154,.12);color:var(--ok);
+    border:1px solid rgba(95,211,154,.22);
+  }
+  .p-item .tag.sim{background:rgba(245,184,102,.12);color:var(--warm);border-color:rgba(245,184,102,.22)}
+  .p-item .name{flex:1;color:#c6cedb}
+  .p-item .addr{color:var(--dim);font-size:11.5px;font-family:ui-monospace,Consolas,monospace}
+
+  @media (max-width:900px){
+    main{grid-template-columns:1fr}
+    body{padding:12px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>DeskMate</h1>
+  <span class="sub">书桌陪伴系统 · 实时监视</span>
+  <span class="spacer"></span>
+  <span class="pill"><span class="dot" id="conn"></span><span id="connText">连接中</span></span>
+</header>
+
+<main>
+  <!-- 摄像头 -->
+  <div class="card cam">
+    <img id="stream" src="/stream" alt="摄像头画面">
+    <div class="hud">
+      <span>检测</span><b id="hudFps">--</b><span>FPS</span>
+      <span style="color:#3d4550">|</span>
+      <span>人体</span><b id="hudPerson">0</b><span>个</span>
+    </div>
+  </div>
+
+  <!-- 设备面板 -->
+  <div class="card device">
+    <div class="ambient" id="ambient"></div>
+
+    <div class="panel-title"><span>OLED 显示</span><span>SSD1306</span></div>
+    <div class="oled-shell">
+      <div class="oled-glass">
+        <canvas id="oled" width="512" height="256"></canvas>
+      </div>
+      <div class="oled-meta">
+        <span>128 × 64 · 单色</span>
+        <span>I²C-1 · 0x3C · 400 kHz</span>
+      </div>
+    </div>
+
+    <div class="led-row">
+      <div class="led" id="led"></div>
+      <div class="led-body">
+        <div class="led-label">LED 暖光 · Pin 12 · 软件 PWM 200 Hz</div>
+        <div class="led-track"><div class="led-fill" id="ledFill"></div></div>
+      </div>
+      <div class="led-pct" id="ledPct">0%</div>
+    </div>
+
+    <div class="staterow">
+      <div class="state-cn" id="stateCn">睡眠</div>
+      <div class="state-en" id="stateEn">SLEEP</div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric"><div class="k">人数</div><div class="v" id="mPerson">0</div></div>
+      <div class="metric"><div class="k">画面占比</div><div class="v" id="mHrel">0.00</div></div>
+      <div class="metric"><div class="k">已运行</div><div class="v" id="mUp">0<small>s</small></div></div>
+    </div>
+
+    <div class="panel-title"><span>外设状态</span><span>3 项</span></div>
+    <div class="periph">
+      <div class="p-item">
+        <span class="tag">在线</span>
+        <span class="name">IMX219 摄像头</span>
+        <span class="addr">CSI-2 / csi0</span>
+      </div>
+      <div class="p-item">
+        <span class="tag sim">模拟</span>
+        <span class="name">SSD1306 OLED</span>
+        <span class="addr">I²C-1 0x3C</span>
+      </div>
+      <div class="p-item">
+        <span class="tag sim">模拟</span>
+        <span class="name">暖白 LED</span>
+        <span class="addr">GPIO79 · Pin 12</span>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+(function(){
+  var conn      = document.getElementById('conn');
+  var connText  = document.getElementById('connText');
+  var hudFps    = document.getElementById('hudFps');
+  var hudPerson = document.getElementById('hudPerson');
+  var stateCn   = document.getElementById('stateCn');
+  var stateEn   = document.getElementById('stateEn');
+  var mPerson   = document.getElementById('mPerson');
+  var mHrel     = document.getElementById('mHrel');
+  var mUp       = document.getElementById('mUp');
+  var led       = document.getElementById('led');
+  var ledFill   = document.getElementById('ledFill');
+  var ledPct    = document.getElementById('ledPct');
+  var ambient   = document.getElementById('ambient');
+
+  // OLED：先把 128x64 画到离屏 canvas，再整数倍放大，保留方块像素感
+  var main  = document.getElementById('oled');
+  var ctx   = main.getContext('2d');
+  var off   = document.createElement('canvas');
+  off.width = 128; off.height = 64;
+  var octx  = off.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  var frame = new Image();
+  frame.onload = function(){
+    octx.clearRect(0, 0, 128, 64);
+    octx.drawImage(frame, 0, 0);
+    ctx.clearRect(0, 0, 512, 256);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(off, 0, 0, 512, 256);
+  };
+
+  function drawOled(b64){
+    frame.src = 'data:image/png;base64,' + b64;
+  }
+
+  function setLed(b){
+    b = Math.max(0, Math.min(1, b || 0));
+    led.style.background = 'rgba(255,214,150,' + (0.10 + 0.90 * b).toFixed(3) + ')';
+    var blur = 5 + 34 * b, spread = 2 + 13 * b;
+    led.style.boxShadow = '0 0 ' + blur.toFixed(1) + 'px ' + spread.toFixed(1) +
+                          'px rgba(255,188,108,' + (0.12 + 0.62 * b).toFixed(3) + ')';
+    ledFill.style.width = (b * 100).toFixed(1) + '%';
+    ledPct.textContent = Math.round(b * 100) + '%';
+    ambient.style.opacity = (0.10 + 0.90 * b).toFixed(3);
+  }
+
+  var es = new EventSource('/events');
+
+  es.onopen = function(){
+    conn.className = 'dot on';
+    connText.textContent = '已连接';
+  };
+  es.onerror = function(){
+    conn.className = 'dot err';
+    connText.textContent = '已断开，正在重连';
+  };
+  es.onmessage = function(ev){
+    var d;
+    try { d = JSON.parse(ev.data); } catch(e) { return; }
+    if (d.png) drawOled(d.png);
+    var i = d.info || {};
+    if (i.state_cn){ stateCn.textContent = i.state_cn; }
+    if (i.state){ stateEn.textContent = i.state; }
+    hudFps.textContent    = (i.fps === undefined ? '--' : i.fps);
+    hudPerson.textContent = (i.persons === undefined ? 0 : i.persons);
+    mPerson.textContent   = (i.persons === undefined ? 0 : i.persons);
+    mHrel.textContent     = (i.h_rel === undefined ? '0.00' : Number(i.h_rel).toFixed(2));
+    mUp.innerHTML         = Math.round(i.uptime || 0) + '<small>s</small>';
+    setLed(i.bright);
+  };
+
+  // 视频流：失败或迟迟收不到帧时自动重连。
+  // 服务端返回 200 但暂时没有帧时，浏览器既不会 error 也不会显示，
+  // 所以除了 onerror 还要加一个"收不到画面"的兜底判断。
+  var img = document.getElementById('stream');
+  var ph  = null;
+
+  function showTip(text){
+    if (!ph){
+      ph = document.createElement('div');
+      ph.className = 'placeholder';
+      img.parentNode.appendChild(ph);
+    }
+    ph.textContent = text;
+    ph.style.display = 'flex';
+  }
+  function hideTip(){ if (ph) ph.style.display = 'none'; }
+
+  function loadStream(){
+    img.src = '/stream?t=' + Date.now();
+    setTimeout(function(){
+      if (!img.complete || img.naturalWidth === 0){
+        showTip('正在等待视频流');
+        loadStream();
+      } else {
+        hideTip();
+      }
+    }, 3500);
+  }
+
+  img.onload  = hideTip;
+  img.onerror = function(){
+    showTip('视频流断开，正在重连');
+    setTimeout(loadStream, 1500);
+  };
+
+  loadStream();
+})();
+</script>
+</body>
+</html>

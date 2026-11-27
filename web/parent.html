@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>书桌陪伴 · 家长端</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 20px 16px 32px;
+    background: #0f1115; color: #e8eaed;
+    font-family: -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    display: flex; justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 460px; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .title { font-size: 15px; color: #9aa0a6; letter-spacing: .04em; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #4caf50; }
+  .dot.off { background: #e24b4a; }
+  .dot.wait { background: #ef9f27; }
+  .conn { font-size: 12px; color: #9aa0a6; display: flex; align-items: center; }
+
+  .hero {
+    background: #171a21; border: 1px solid #23262e; border-radius: 20px;
+    padding: 26px 22px 22px; text-align: center; margin-bottom: 14px;
+  }
+  .eye { width: 132px; height: 74px; margin: 0 auto 14px; }
+  .state { font-size: 30px; font-weight: 600; letter-spacing: .06em; }
+  .sub { font-size: 13px; color: #9aa0a6; margin-top: 8px; min-height: 18px; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .cell {
+    background: #171a21; border: 1px solid #23262e; border-radius: 16px;
+    padding: 16px 16px 14px;
+  }
+  .k { font-size: 12px; color: #8b9098; margin-bottom: 8px; }
+  .v { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .v small { font-size: 13px; font-weight: 400; color: #9aa0a6; margin-left: 3px; }
+
+  .foot { margin-top: 16px; font-size: 12px; color: #6b7076; line-height: 1.7; }
+  .bar { height: 6px; background: #23262e; border-radius: 3px; overflow: hidden; margin-top: 10px; }
+  .bar i { display: block; height: 100%; width: 0; background: #ffbe6e; transition: width .4s; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <div class="title">书桌陪伴 · 家长端</div>
+    <div class="conn"><span class="dot wait" id="dot"></span><span id="conn">连接中</span></div>
+  </div>
+
+  <div class="hero">
+    <svg class="eye" id="eye" viewBox="0 0 132 74">
+      <path id="lid" d="M6 37 Q66 -6 126 37 Q66 80 6 37 Z" fill="#e8eaed"/>
+      <ellipse id="iris" cx="66" cy="37" rx="30" ry="28" fill="#0f1115"/>
+      <circle cx="54" cy="27" r="7" fill="#e8eaed"/>
+      <circle cx="78" cy="46" r="3.4" fill="#e8eaed"/>
+    </svg>
+    <div class="state" id="state">—</div>
+    <div class="sub" id="sub"></div>
+  </div>
+
+  <div class="grid">
+    <div class="cell"><div class="k">本次在座</div><div class="v" id="sess">—</div></div>
+    <div class="cell"><div class="k">今日累计</div><div class="v" id="total">—</div></div>
+    <div class="cell"><div class="k">离开次数</div><div class="v" id="away">—</div></div>
+    <div class="cell"><div class="k">凑近提醒</div><div class="v" id="care">—</div></div>
+  </div>
+
+  <div class="cell" style="margin-top:10px">
+    <div class="k">离屏幕的距离</div>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="foot" id="dist" style="margin-top:8px"></div>
+  </div>
+
+  <div class="foot" id="foot">正在等待设备数据…</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js"></script>
+<script>
+var TOPIC = "__TOPIC__";
+var BROKER_WS = "wss://broker.emqx.io:8084/mqtt";
+
+var EYE = {
+  "SLEEP":     { open: 0.05, color: "#6b7076" },
+  "WAKE":      { open: 0.45, color: "#9aa0a6" },
+  "ACCOMPANY": { open: 1.00, color: "#4caf50" },
+  "CARE":      { open: 0.70, color: "#ef9f27" },
+  "SEEK":      { open: 0.90, color: "#378add" },
+  "DOZE":      { open: 0.25, color: "#6b7076" }
+};
+
+var last = null, lastAt = 0, mode = "", mqttc = null;
+
+function $(id) { return document.getElementById(id); }
+
+function hms(sec) {
+  if (sec == null || sec < 0) return "—";
+  var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  if (h > 0) return h + "<small>时</small>" + m + "<small>分</small>";
+  if (m > 0) return m + "<small>分</small>" + s + "<small>秒</small>";
+  return s + "<small>秒</small>";
+}
+
+function setConn(cls, text) {
+  $("dot").className = "dot " + cls;
+  $("conn").textContent = text;
+}
+
+function render(d) {
+  last = d; lastAt = Date.now();
+  var st = d.state || "";
+  var e = EYE[st] || { open: 0.3, color: "#9aa0a6" };
+
+  // 眼睑开合：用 scaleY 表示睁眼程度
+  var lid = $("lid"), iris = $("iris");
+  var k = Math.max(0.06, e.open);
+  lid.setAttribute("transform", "translate(66,37) scale(1," + k.toFixed(3) + ") translate(-66,-37)");
+  iris.setAttribute("transform", "translate(66,37) scale(1," + Math.min(1, k + .1).toFixed(3) + ") translate(-66,-37)");
+  iris.setAttribute("opacity", e.open < 0.1 ? 0 : 1);
+
+  $("state").textContent = d.state_cn || "未知";
+  $("state").style.color = e.color;
+
+  var sub = [];
+  if (d.online === false) sub.push("设备离线");
+  if (d.persons > 1) sub.push(d.persons + " 人在画面中");
+  if (d.buzzer) sub.push("正在发出提醒");
+  $("sub").textContent = sub.join(" · ");
+
+  $("sess").innerHTML = hms(d.sess_sec);
+  $("total").innerHTML = hms(d.present_sec);
+  $("away").innerHTML = d.away_cnt + "<small>次</small>";
+  $("care").innerHTML = d.care_cnt + "<small>次</small>";
+
+  var area = d.area || 0, lim = d.care_limit || 0.55;
+  $("bar").style.width = Math.min(100, area / (lim * 1.6) * 100).toFixed(0) + "%";
+  $("bar").style.background = area > lim ? "#ef9f27" : "#4caf50";
+  $("dist").textContent = "当前占画面 " + (area * 100).toFixed(0) + "%，超过 "
+    + (lim * 100).toFixed(0) + "% 判定为过近";
+
+  if (d.online === false) {
+    setConn("off", "离线");
+  } else {
+    setConn("", mode === "mqtt" ? "远程在线" : "局域网在线");
+  }
+}
+
+function tick() {
+  var age = lastAt ? Math.round((Date.now() - lastAt) / 1000) : -1;
+  if (lastAt && age > 8) {
+    setConn("off", "数据中断");
+    $("foot").textContent = "最后一次收到数据：" + age + " 秒前";
+  } else if (last) {
+    $("foot").textContent = "最后更新 " + Math.max(0, age) + " 秒前 · 设备 "
+      + (last.device || "") + " · 画面不出设备，仅上传状态";
+  }
+}
+setInterval(tick, 1000);
+
+// 先试局域网接口；能通就用轮询，否则走 MQTT 远程
+function poll() {
+  var xhr = new XMLHttpRequest();
+  xhr.open("GET", "/api/status", true);
+  xhr.timeout = 2000;
+  xhr.onload = function () {
+    if (xhr.status !== 200) return;
+    var d = JSON.parse(xhr.responseText);
+    mode = "lan";
+    render(d);
+    setTimeout(poll, 1000);
+  };
+  xhr.onerror = xhr.ontimeout = function () { startMqtt(); };
+  xhr.send();
+}
+
+function startMqtt() {
+  if (mode === "mqtt") return;
+  mode = "mqtt";
+  setConn("wait", "连接远程");
+  try {
+    mqttc = mqtt.connect(BROKER_WS, {
+      clientId: "parent-" + Math.random().toString(16).slice(2, 10),
+      clean: true, connectTimeout: 8000, reconnectPeriod: 3000
+    });
+  } catch (err) {
+    setConn("off", "无法连接");
+    return;
+  }
+  mqttc.on("connect", function () {
+    mqttc.subscribe(TOPIC, { qos: 0 });
+    setConn("", "远程在线");
+  });
+  mqttc.on("message", function (t, payload) {
+    try { render(JSON.parse(payload.toString())); } catch (e) {}
+  });
+  mqttc.on("error", function () { setConn("off", "连接出错"); });
+  mqttc.on("close", function () { setConn("wait", "重连中"); });
+}
+
+poll();
+</script>
+</body>
+</html>
